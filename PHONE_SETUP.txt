@@ -1,0 +1,12 @@
+RUNNER V2 - NEXT STEPS
+
+1. In Supabase SQL Editor, create a NEW query.
+2. Open migrate_existing_runner.sql from this ZIP, copy all its contents, paste into SQL Editor, and tap Run.
+3. Wait for Success. If there is an error, stop and share the exact error text.
+4. Upload the runner_v2 folder to an HTTPS static host. Do not expose any secret/service_role key. config.js contains only the project URL and publishable key.
+5. Open admin.html on the hosted site and sign in using the owner email/password created in Supabase Authentication.
+
+IMPORTANT:
+- This ZIP contains the V2 admin dashboard foundation, not the complete public Runner customer/runner website.
+- Public customer and runner forms are not yet wired to Supabase in this package.
+- Do not collect identity documents yet. Do not treat manual WhatsApp payments as escrow.

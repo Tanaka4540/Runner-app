@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#102a43"><title>Runner Admin</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f7f9;color:#14212b;font-family:system-ui,Arial,sans-serif}.bar{background:#102a43;color:white;padding:18px 22px;font-weight:900;letter-spacing:2px}.wrap{max-width:1050px;margin:28px auto;padding:0 16px}.card{background:white;border:1px solid #e0e7ed;border-radius:18px;padding:20px;margin-bottom:16px}.row{display:flex;gap:12px;flex-wrap:wrap;align-items:center;justify-content:space-between}input,button,select{font:inherit;padding:12px;border:1px solid #d6e0e7;border-radius:10px}input{width:100%;margin:6px 0 12px}button{background:#176b87;color:#fff;border:0;font-weight:750;cursor:pointer}.muted{color:#657581}.hidden{display:none}.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.stat{background:#eef5f7;border-radius:12px;padding:14px}.stat b{display:block;font-size:25px}.item{border-top:1px solid #e7edf1;padding:14px 0}.item:first-child{border:0}.tag{font-size:12px;background:#e8f5ee;color:#176346;border-radius:30px;padding:5px 9px}.danger{background:#9c3434}.ok{color:#176346}@media(max-width:600px){.stats{grid-template-columns:1fr}}
+</style></head>
+<body><div class="bar">➜ RUNNER / OWNER ADMIN</div><main class="wrap">
+<section class="card" id="loginCard"><h2>Private owner sign-in</h2><p class="muted">Only the email manually authorised in the database can access the dashboard.</p><label>Email</label><input id="email" type="email" placeholder="Your admin email"><label>Password</label><input id="password" type="password" placeholder="Supabase account password"><button id="login">Sign in</button><p id="loginMsg" class="muted"></p></section>
+<section id="dashboard" class="hidden">
+<div class="card row"><div><h2>Dashboard</h2><p class="muted" id="who"></p></div><button id="logout" class="danger">Sign out</button></div>
+<div class="stats"><div class="stat"><span class="muted">Job requests</span><b id="jobCount">—</b></div><div class="stat"><span class="muted">Runner applications</span><b id="runnerCount">—</b></div><div class="stat"><span class="muted">Pending jobs</span><b id="pendingCount">—</b></div></div>
+<div class="card"><div class="row"><h2>All job requests</h2><button id="refresh">Refresh</button></div><div id="jobs" class="muted">Loading…</div></div>
+<div class="card"><h2>Runner applications</h2><div id="runners" class="muted">Loading…</div></div>
+<div class="card"><h2>Admin settings</h2><p class="muted">The commission value is a proposed setting only. Payment handling and legal escrow arrangements are not enabled.</p><label>Commission (%)</label><input id="commission" type="number" min="0" max="100" value="25"><button id="saveCommission">Save commission</button><p id="settingsMsg" class="muted"></p></div>
+</section></main>
+<script src="config.js"></script><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+const cfg=window.RUNNER_CONFIG||{};
+const ready=cfg.SUPABASE_URL && !cfg.SUPABASE_URL.startsWith("PASTE_") && cfg.SUPABASE_ANON_KEY && !cfg.SUPABASE_ANON_KEY.startsWith("PASTE_");
+const msg=(s)=>document.getElementById("loginMsg").textContent=s;
+let sb=null;
+if(ready && window.supabase) sb=window.supabase.createClient(cfg.SUPABASE_URL,cfg.SUPABASE_ANON_KEY);
+const $=id=>document.getElementById(id);
+function showDash(on){$("loginCard").classList.toggle("hidden",on);$("dashboard").classList.toggle("hidden",!on);}
+async function checkSession(){
+ if(!sb){msg("Add your Supabase project URL and anon key to config.js first.");return;}
+ const {data:{session}}=await sb.auth.getSession();
+ if(session){const {data:admin}=await sb.from("admin_users").select("user_id").eq("user_id",session.user.id).maybeSingle();
+  if(admin){showDash(true);$("who").textContent=session.user.email;await loadAll();}else{await sb.auth.signOut();showDash(false);msg("This account is not authorised as Runner admin.");}}
+}
+$("login").onclick=async()=>{if(!sb){msg("Configure Supabase in config.js first.");return;}const {error}=await sb.auth.signInWithPassword({email:$("email").value,password:$("password").value});if(error){msg(error.message);return;}await checkSession();};
+$("logout").onclick=async()=>{await sb.auth.signOut();showDash(false);msg("Signed out.");};
+$("refresh").onclick=loadAll;
+async function loadAll(){
+ const [j,r]=await Promise.all([sb.from("job_requests").select("*").order("created_at",{ascending:false}),sb.from("runner_applications").select("*").order("created_at",{ascending:false})]);
+ if(j.error||r.error){$("jobs").textContent=j.error?.message||r.error?.message;return;}
+ $("jobCount").textContent=j.data.length;$("runnerCount").textContent=r.data.length;$("pendingCount").textContent=j.data.filter(x=>x.status==="pending").length;
+ $("jobs").innerHTML=j.data.length?j.data.map(x=>`<div class="item"><div class="row"><b>${esc(x.service_type)} · ${esc(x.city)}, ${esc(x.area)}</b><span class="tag">${esc(x.status)}</span></div><p>${esc(x.customer_name)} · ${esc(x.customer_phone)} · ${esc(x.currency_code)} ${x.customer_budget}</p><p class="muted">${esc(x.details)}</p><label>Status</label><select id="s-${x.id}">${["pending","accepted","in_progress","done_waiting_approval","completed","cancelled","disputed","refunded"].map(s=>`<option ${s===x.status?"selected":""}>${s}</option>`).join("")}</select> <button onclick="updateJob('${x.id}')">Update</button></div>`).join(""):"No requests yet.";
+ $("runners").innerHTML=r.data.length?r.data.map(x=>`<div class="item"><div class="row"><b>${esc(x.full_name)} · ${esc(x.city)}, ${esc(x.area)}</b><span class="tag">${esc(x.verification_status)}</span></div><p>${esc(x.phone)} · ${esc(x.country_code)} · ${esc(x.skills)}</p><select id="v-${x.id}">${["pending","verified","rejected","banned"].map(s=>`<option ${s===x.verification_status?"selected":""}>${s}</option>`).join("")}</select> <button onclick="updateRunner('${x.id}')">Update</button></div>`).join(""):"No applications yet.";
+ const {data:setting}=await sb.from("admin_settings").select("setting_value").eq("setting_key","commission_rate").maybeSingle();if(setting)$("commission").value=Number(setting.setting_value);
+}
+function esc(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+window.updateJob=async id=>{const status=$("s-"+id).value;const {error}=await sb.from("job_requests").update({status,updated_at:new Date().toISOString()}).eq("id",id);alert(error?error.message:"Job updated.");await loadAll();};
+window.updateRunner=async id=>{const verification_status=$("v-"+id).value;const {error}=await sb.from("runner_applications").update({verification_status}).eq("id",id);alert(error?error.message:"Runner status updated.");await loadAll();};
+$("saveCommission").onclick=async()=>{const value=Number($("commission").value);if(value<0||value>100){$("settingsMsg").textContent="Enter a value from 0 to 100.";return;}const {error}=await sb.from("admin_settings").upsert({setting_key:"commission_rate",setting_value:value,updated_at:new Date().toISOString()});$("settingsMsg").textContent=error?error.message:"Saved.";};
+checkSession();
+</script></body></html>
